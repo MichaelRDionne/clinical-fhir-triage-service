@@ -29,21 +29,36 @@ metrics = MetricsStore()
 approval_gate = ApprovalGate(os.environ.get("AUDIT_LOG_PATH", "/tmp/clinical_fhir_triage_audit.jsonl"))
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
 def _extract_bundle_artifacts(bundle: FHIRBundle) -> tuple[str, list[dict[str, Any]]]:
+    """Malformed sub-structures degrade to "no dose found" (which the guardrail BLOCKs), never to a 500."""
     texts: list[str] = []
     meds: list[dict[str, Any]] = []
     for entry in bundle.entry:
-        res = entry.get("resource", {})
+        res = _as_dict(entry.get("resource"))
         rtype = res.get("resourceType")
         if rtype == "DocumentReference":
             text = res.get("description") or ""
             if text:
                 texts.append(str(text))
         elif rtype == "MedicationStatement":
-            drug = res.get("medicationCodeableConcept", {}).get("text", "")
-            dosage = (res.get("dosage") or [{}])[0]
-            dose_mg = dosage.get("doseAndRate", [{}])[0].get("doseQuantity", {}).get("value")
-            if drug:
+            drug = _as_dict(res.get("medicationCodeableConcept")).get("text", "")
+            if not drug:
+                continue
+            # Every dosage line is checked; a safe first line must not hide an unsafe second one.
+            doses = [
+                _as_dict(_as_dict(rate).get("doseQuantity")).get("value")
+                for dosage in _as_list(res.get("dosage"))
+                for rate in _as_list(_as_dict(dosage).get("doseAndRate"))
+            ]
+            for dose_mg in doses or [None]:
                 meds.append({"drug": drug, "dose_mg": dose_mg})
     return "\n".join(texts), meds
 

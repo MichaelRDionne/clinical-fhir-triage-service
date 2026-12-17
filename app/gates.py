@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,10 @@ def run_dose_guardrail(meds: list[dict[str, Any]]) -> GateResult:
             dose = float(med.get("dose_mg"))  # type: ignore[arg-type]
         except (TypeError, ValueError):
             findings.append(f"non-numeric dose for '{drug}'")
+            status = "BLOCK"
+            continue
+        if not math.isfinite(dose):
+            findings.append(f"non-finite dose for '{drug}'")
             status = "BLOCK"
             continue
         lo, hi = rng
