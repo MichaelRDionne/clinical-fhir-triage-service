@@ -94,6 +94,16 @@ def test_committed_openapi_matches_app():
     assert committed == app.openapi()
 
 
+def test_brand_formulation_and_depot_guardrail_parity():
+    from app.gates import run_dose_guardrail
+
+    assert run_dose_guardrail([{"drug": "bupropion XL", "dose_mg": 300}]).status == "PASS"
+    assert run_dose_guardrail([{"drug": "bupropion IR", "dose_mg": 300}]).status == "BLOCK"
+    assert run_dose_guardrail([{"drug": "Lexapro", "dose_mg": 20}]).status == "PASS"
+    assert run_dose_guardrail([{"drug": "Lexapro", "dose_mg": 200}]).status == "BLOCK"
+    assert run_dose_guardrail([{"drug": "Invega Sustenna", "dose_mg": 234}]).status == "BLOCK"
+
+
 # --- Hardening: synthetic bundles for dose-guardrail bypasses and malformed input ---
 
 

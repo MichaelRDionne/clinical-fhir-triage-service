@@ -18,6 +18,49 @@ _PHONETIC_SUBSTITUTIONS: dict[str, str] = {
     "pro sack": "fluoxetine (Prozac)",
 }
 
+_BRAND_TO_GENERIC: dict[str, str] = {
+    "lexapro": "escitalopram",
+    "zoloft": "sertraline",
+    "prozac": "fluoxetine",
+    "effexor": "venlafaxine",
+    "wellbutrin": "bupropion",
+    "abilify": "aripiprazole",
+    "seroquel": "quetiapine",
+    "zyprexa": "olanzapine",
+    "risperdal": "risperidone",
+    "lamictal": "lamotrigine",
+    "buspar": "buspirone",
+    "klonopin": "clonazepam",
+    "minipress": "prazosin",
+    "vistaril": "hydroxyzine",
+    "atarax": "hydroxyzine",
+    "vyvanse": "lisdexamfetamine",
+    "cymbalta": "duloxetine",
+    "remeron": "mirtazapine",
+    "depakote": "divalproex",
+    "clozaril": "clozapine",
+    "desyrel": "trazodone",
+    "neurontin": "gabapentin",
+    "inderal": "propranolol",
+}
+
+_DEPOT_RE = re.compile(
+    r"\b(sustenna|maintena|aristada|consta|decanoate|palmitate|pamoate|lauroxil|uzedy|perseris|trinza|hafyera|depot|lai)\b",
+    re.IGNORECASE,
+)
+_ORAL_RELEASE_RE = re.compile(r"\b(XL|SR|XR|ER|DR|CR|LA|ODT|IR)\b\.?", re.IGNORECASE)
+
+_FORMULATION_DOSE_RANGE_MG: dict[tuple[str, str], tuple[float, float]] = {
+    ("bupropion", "IR"): (75, 150),
+    ("bupropion", "SR"): (100, 200),
+    ("bupropion", "XL"): (150, 450),
+    ("venlafaxine", "IR"): (25, 150),
+    ("venlafaxine", "XR"): (37.5, 300),
+    ("venlafaxine", "ER"): (37.5, 300),
+    ("divalproex", "DR"): (125, 2000),
+    ("divalproex", "ER"): (250, 2500),
+}
+
 _DOSE_RANGE_MG: dict[str, tuple[float, float]] = {
     "escitalopram": (5, 30),
     "sertraline": (25, 200),
@@ -74,8 +117,16 @@ def run_dose_guardrail(meds: list[dict[str, Any]]) -> GateResult:
     findings: list[str] = []
     status: str = "PASS"
     for med in meds:
-        drug = str(med.get("drug", "")).strip().lower()
-        rng = _DOSE_RANGE_MG.get(drug)
+        raw_drug = " ".join(str(med.get("drug", "")).strip().lower().split())
+        if _DEPOT_RE.search(raw_drug):
+            findings.append(f"depot/LAI formulation '{raw_drug}' — requires interval-specific range")
+            status = "BLOCK"
+            continue
+        m_form = _ORAL_RELEASE_RE.search(raw_drug)
+        release_form = m_form.group(1).upper() if m_form else "UNSPECIFIED"
+        base_drug = " ".join(_ORAL_RELEASE_RE.sub("", raw_drug).split())
+        drug = _BRAND_TO_GENERIC.get(base_drug, base_drug)
+        rng = _FORMULATION_DOSE_RANGE_MG.get((drug, release_form)) or _DOSE_RANGE_MG.get(drug)
         if rng is None:
             findings.append(f"unknown drug '{drug}' — no range")
             if status == "PASS":
